@@ -9,11 +9,13 @@ import (
 	"strings"
 
 	"github.com/MohammedAbdulJabbar23/kv-store/internal/store"
+	"github.com/MohammedAbdulJabbar23/kv-store/internal/wal"
 )
 
 type Server struct {
 	Store    *store.Store
 	listener net.Listener
+	Wal      *wal.WalLog
 }
 
 func (s *Server) Start(addr string) error {
@@ -50,12 +52,12 @@ func (kv *Server) handleConnection(conn net.Conn) {
 		if msg == "" {
 			continue
 		}
-		response := kv.handleCommand(msg)
+		response := kv.HandleCommand(msg, true)
 		conn.Write([]byte(response + "\n"))
 	}
 }
 
-func (kv *Server) handleCommand(msg string) string {
+func (kv *Server) HandleCommand(msg string, writeWal bool) string {
 	msgParts := strings.SplitN(msg, " ", 3)
 	if len(msgParts) == 0 {
 		return "ERR empty command"
@@ -75,12 +77,28 @@ func (kv *Server) handleCommand(msg string) string {
 		if len(msgParts) < 3 {
 			return "ERR usage: SET <key> <value>"
 		}
+		if writeWal {
+			err := kv.Wal.Append(msg)
+			if err != nil {
+				log.Printf("append failed:%s \n", err)
+				return "ERR something went wrong try again: SET <key> <value>"
+			}
+		}
+
 		kv.Store.Set(msgParts[1], []byte(msgParts[2]))
 		return "OK"
 	case "DEL":
 		if len(msgParts) < 2 {
 			return "ERR usage: DEL <key>"
 		}
+		if writeWal {
+			err := kv.Wal.Append(msg)
+			if err != nil {
+				log.Printf("append failed:%s \n", err)
+				return "ERR something went wrong try again: DEL <key> <value>"
+			}
+		}
+
 		if kv.Store.Delete(msgParts[1]) {
 			return "OK"
 		}
@@ -98,4 +116,11 @@ func (kv *Server) handleCommand(msg string) string {
 	default:
 		return "ERR unknown command: " + cmd
 	}
+}
+
+func (s *Server) Recover() error {
+	return s.Wal.Replay(func(line string) {
+		fmt.Println(line)
+		s.HandleCommand(line, false)
+	})
 }
