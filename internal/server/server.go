@@ -4,50 +4,98 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"strings"
+
 	"github.com/MohammedAbdulJabbar23/kv-store/internal/store"
 )
 
-
 type Server struct {
-	Store *store.Store
+	Store    *store.Store
+	listener net.Listener
 }
-func (s *Server) Start() {
-    ln, _ := net.Listen("tcp", ":8080")
-    for {
-        conn, _ := ln.Accept()
-        go s.handleConnection(conn)
-    }
+
+func (s *Server) Start(addr string) error {
+	ln, err := net.Listen("tcp", ":8080")
+	if err != nil {
+		return fmt.Errorf("failed to listen: %w", err)
+	}
+	s.listener = ln
+	log.Printf("listening on %s", addr)
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			log.Printf("accept error %v", err)
+			continue
+		}
+		go s.handleConnection(conn)
+	}
 }
 func (kv *Server) handleConnection(conn net.Conn) {
 	defer conn.Close()
-	connbuf := bufio.NewReader(conn)
+	reader := bufio.NewReader(conn)
 	for {
-		msg, err := connbuf.ReadString('\n')
-		response := kv.handleMessage(strings.TrimRight(msg, "\r\n"))
-		if len(response) > 1 {
-			conn.Write(response)
-		}
+		msg, err := reader.ReadString('\n')
 		if err != nil {
 			if err == io.EOF {
-				fmt.Println("client disconnected")
+				log.Println("client disconnected")
 			} else {
-				fmt.Println("read error:", err)
+				log.Println("read error:", err)
 			}
-			break
+			return
 		}
-		fmt.Print(msg)
+
+		msg = strings.TrimSpace(msg)
+		if msg == "" {
+			continue
+		}
+		response := kv.handleCommand(msg)
+		conn.Write([]byte(response + "\n"))
 	}
 }
 
-func (kv *Server) handleMessage(msg string) []byte {
-	command := strings.Split(msg, " ")
-	switch command[0] {
-	case "GET":
-		return kv.Store.Get(command[1])
-	case "SET":
-		kv.Store.Set(command[1], []byte(command[2] + "\n"))
+func (kv *Server) handleCommand(msg string) string {
+	msgParts := strings.SplitN(msg, " ", 3)
+	if len(msgParts) == 0 {
+		return "ERR empty command"
 	}
-	return []byte{}
+	cmd := strings.ToUpper(msgParts[0])
+	switch cmd {
+	case "GET":
+		if len(msgParts) < 2 {
+			return "ERR usage: GET <key>"
+		}
+		val, ok := kv.Store.Get(msgParts[1])
+		if !ok {
+			return "NIL"
+		}
+		return string(val)
+	case "SET":
+		if len(msgParts) < 3 {
+			return "ERR usage: SET <key> <value>"
+		}
+		kv.Store.Set(msgParts[1], []byte(msgParts[2]))
+		return "OK"
+	case "DEL":
+		if len(msgParts) < 2 {
+			return "ERR usage: DEL <key>"
+		}
+		if kv.Store.Delete(msgParts[1]) {
+			return "OK"
+		}
+		return "NIL"
+	case "KEYS":
+		keys := kv.Store.Keys()
+		if len(keys) == 0 {
+			return "NIL"
+		}
+		return strings.Join(keys, " ")
+
+	case "PING":
+		return "PONG"
+
+	default:
+		return "ERR unknown command: " + cmd
+	}
 }
