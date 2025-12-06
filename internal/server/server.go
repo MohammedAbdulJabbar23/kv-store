@@ -18,12 +18,12 @@ type Server struct {
 	Wal      *wal.WalLog
 }
 
-func (s *Server) Start(addr string) error {
-	ln, err := net.Listen("tcp", ":8080")
+func (kv *Server) Start(addr string) error {
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to listen: %w", err)
 	}
-	s.listener = ln
+	kv.listener = ln
 	log.Printf("listening on %s", addr)
 	for {
 		conn, err := ln.Accept()
@@ -31,7 +31,7 @@ func (s *Server) Start(addr string) error {
 			log.Printf("accept error %v", err)
 			continue
 		}
-		go s.handleConnection(conn)
+		go kv.handleConnection(conn)
 	}
 }
 func (kv *Server) handleConnection(conn net.Conn) {
