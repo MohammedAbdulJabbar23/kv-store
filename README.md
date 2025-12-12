@@ -27,7 +27,7 @@ A fault-tolerant key-value store implemented in Go with write-ahead logging for 
 
 ## Installation
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/MohammedAbdulJabbar23/kv-store.git
 cd kvstore
 go build ./cmd/kvstore
 ```
