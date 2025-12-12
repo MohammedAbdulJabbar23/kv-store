@@ -2,8 +2,8 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"sync"
-
 )
 
 
@@ -48,4 +48,14 @@ func (s *Store) Keys() []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+func (s *Store) KeysAndValues() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	arr := []string{}
+	for k, v := range s.data {
+		s := fmt.Sprintf("SET %s %s", k, v)
+		arr = append(arr, s)
+	}
+	return arr
 }
